@@ -12,7 +12,7 @@ test('changing the exercise later leaves history alone', () => { const w = wo(1e
 test('A sets are tracked apart', () => { const p = m.progress('bench', [wo(1e12, [20, 22.5, 20, 12.5])])[0]; assert.equal(p.main.total, 65); assert.equal(p.extra.total, 45); });
 test('previous weights: last time done, any plan, matched set by set', () => {
   const old = wo(1e12, [15, 15, 15, 8]), last = wo(2e12 / 1.5, [20, 21, null, 12.5], { plan: 'plan-b' }), empty = wo(1.4e12, [null, null, null, null]), now = m.startWorkout(plan, ex, 1.5e12);
-  const p = m.previous('bench', now, [old, empty, last]), s = now.items[0].sets;
+  const p = m.previous(now.items[0], now, [old, empty, last]), s = now.items[0].sets;
   assert.equal(m.previousSet(p, s[0]).exact.w, 20); assert.equal(m.previousSet(p, s[2]).exact, null); assert.equal(m.previousSet(p, s[2]).guess.w, 21); assert.equal(m.previousSet(p, s[3]).exact.w, 12.5);
 });
 test('completed: all sets ticked, or closed after at least one', () => { const i = m.startWorkout(plan, ex).items[0]; assert.equal(m.isComplete(i), false); i.closed = true; assert.equal(m.isComplete(i), false); i.sets[0].done = 1; assert.equal(m.isComplete(i), true); i.closed = false; assert.equal(m.isComplete(i), false); i.sets.forEach(s => s.done = 1); assert.equal(m.isComplete(i), true); });
@@ -33,4 +33,14 @@ test('cleaning keeps good records whole and drops junk', () => {
   const w = wo(1e12, [20, 22.5, 20, 12.5]); assert.deepEqual(m.clean(w), w); assert.deepEqual(m.clean({ ...plan, items: [{ ...plan.items[0], sets: [{ id: 's1', extra: true }] }] }).items[0].sets, [{ id: 's1', extra: true }]);
   assert.equal(m.clean({ id: '<b>', type: 'plan' }), null); assert.equal(m.clean({ id: 'a', type: 'nope' }), null); assert.equal(m.clean({ id: 'a', type: 'exercise', base: 'x', photos: ['ok', '../no'] }).photos.length, 1);
   for (const d of Object.values(m.seed())) assert.deepEqual(m.clean(d), d);
+});
+test('a plan can weigh an exercise its own way, and follows the exercise otherwise', () => {
+  const own = { ...plan, items: [{ ...plan.items[0], perSide: false, base: 0 }] }, i = m.startWorkout(own, ex).items[0], j = m.startWorkout(plan, ex).items[0];
+  assert.equal(i.perSide, false); assert.equal(i.base, 0); assert.equal(j.perSide, true); assert.equal(j.base, 20);
+  const c = m.clean(own).items[0]; assert.equal(c.perSide, false); assert.equal(c.base, 0); assert.equal(m.clean(plan).items[0].perSide, null);
+});
+test('a weight counted differently is shown but never filled in', () => {
+  const both = wo(1e12, [20, 20, 20, 10]), one = wo(1.1e12, [60, 60, 60, 30]); Object.assign(one.items[0], { perSide: false, base: 0 }); const now = m.startWorkout(plan, ex, 1.5e12), i = now.items[0];
+  assert.equal(m.previousSet(m.previous(i, now, [one, both]), i.sets[0], i).guess.w, 20);
+  const r = m.previousSet(m.previous(i, now, [one]), i.sets[0], i); assert.equal(r.exact.w, 60); assert.equal(r.guess, null);
 });

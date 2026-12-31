@@ -7,13 +7,15 @@ import { THEMES, applyTheme } from './themes.js';
 const $ = s => document.querySelector(s), app = $('#app'), dlg = $('#dlg');
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ls = { get(k) { try { return JSON.parse(localStorage.getItem('gym.' + k)); } catch { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem('gym.' + k) : localStorage.setItem('gym.' + k, JSON.stringify(v)); } catch {} } };
-const ICON = { check: '<path d="M5 12.5l4.5 4.5L19 7"/>', up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', grip: '<path d="M5 8h14M5 12h14M5 16h14"/>', gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>', train: '<path d="M7 6v12M17 6v12M3.5 9v6M20.5 9v6M7 12h10"/>', history: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>', progress: '<path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-7"/>' };
+const ICON = { check: '<path d="M5 12.5l4.5 4.5L19 7"/>', up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', grip: '<path d="M5 8h14M5 12h14M5 16h14"/>', gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>', train: '<path d="M7 6v12M17 6v12M3.5 9v6M20.5 9v6M7 12h10"/>', history: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>', library: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>', progress: '<path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-7"/>' };
 const ico = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 
 /* ---- reading data ---- */
 const workouts = () => store.all('workout').filter(w => w.status === 'done').sort((a, b) => b.start - a.start);
 const active = () => store.all('workout').filter(w => w.status === 'active').sort((a, b) => b.start - a.start)[0] || null;
 const plans = () => store.all('plan').sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+const exercises = () => store.all('exercise').sort((a, b) => a.name.localeCompare(b.name, 'he'));
+const plansWith = id => plans().filter(p => p.items.some(i => i.ex === id));
 const exName = i => store.get(i.ex)?.name || i.name || 'תרגיל';
 // Dates are always dd/mm/yy, built by hand so the phone's region setting cannot change them.
 const p2 = n => String(n).padStart(2, '0');
@@ -23,8 +25,8 @@ const count = (n, one, many) => n === 1 ? one : `${n} ${many}`;
 const mins = n => count(n, 'דקה אחת', 'דקות'), sets = n => count(n, 'סט אחד', 'סטים');
 
 /* ---- screen state: survives the phone closing the app ---- */
-const TABS = [['train', 'אימון'], ['history', 'היסטוריה'], ['progress', 'התקדמות']];
-let ui = { tab: 'train', view: null, open: null, ex: '', ...ls.get('ui') }; // view: null | {k:'active'} | {k:'plan',draft} | {k:'past',draft} | {k:'detail',id} | {k:'settings'}
+const TABS = [['train', 'אימון'], ['library', 'תרגילים'], ['history', 'היסטוריה'], ['progress', 'התקדמות']];
+let ui = { tab: 'train', view: null, open: null, ex: '', ...ls.get('ui') }; // view: null | {k:'active'} | {k:'plan',draft} | {k:'ex',draft,back} | {k:'past',draft} | {k:'detail',id} | {k:'settings'}
 const keep = () => ls.set('ui', ui);
 const go = (view, tab) => { ui.view = view; if (tab) ui.tab = tab; render(); scrollTo(0, 0); };
 const cur = () => ui.view?.k === 'active' ? active() : ui.view?.draft; // the workout on screen
@@ -36,8 +38,8 @@ function vHome() {
   return `<div class="r"><h1>${a ? `באמצע ${h(a.planName)}` : nx ? `הבא בתור: ${h(nx.name)}` : 'אימונים'}</h1><button class="ic" data-a="settings" aria-label="הגדרות">${ico('gear')}</button></div>
   ${a ? `<div class="c next"><p class="b">התחיל לפני ${mins(Math.max(1, Math.round((Date.now() - a.start) / 60000)))}</p><p>${a.items.filter(M.isComplete).length} מתוך ${a.items.length} תרגילים הושלמו</p><button class="go big" data-a="resume" style="margin-top:12px">המשך אימון</button></div>` : ''}
   <div class="c"><div class="days" role="img" aria-label="דקות אימון השבוע">${wk.map((m, i) => `<div class="${m ? 'y' : ''} ${i === today ? 'now' : ''}">${m || ''}<i ${m ? `style="height:${Math.max(13, m / top * 92)}px"` : ''}></i>${'אבגדהוש'[i]}׳</div>`).join('')}</div><p class="m" style="margin-top:6px">דקות אימון השבוע</p></div>
-  ${ps.map(p => { const last = ws.find(w => w.plan === p.id), up = !a && p === nx, names = p.items.map(i => store.get(i.ex)?.name).filter(Boolean); return `<div class="c ${up ? 'next' : ''}"><div class="r"><h2>${h(p.name)}</h2><button class="tx" data-a="editPlan" data-id="${p.id}">עריכת אימון</button></div><p>${h(names.join(', ')) || 'עוד אין תרגילים'}</p>${last ? `<p class="m">בפעם האחרונה: ${day(last.start)}, ${mins(M.minutes(last))}</p>` : ''}${names.length ? `<button class="big ${up ? 'go' : ''}" data-a="start" data-id="${p.id}" style="margin-top:12px" ${a ? 'disabled' : ''}>התחלת אימון</button>` : `<button class="big ${up ? 'go' : ''}" data-a="editPlan" data-id="${p.id}" style="margin-top:12px">הוספת תרגילים</button>`}</div>`; }).join('')}
-  <button class="tx wide" data-a="newPlan">הוספת אימון חדש</button>`;
+  ${ps.map(p => { const last = ws.find(w => w.plan === p.id), up = !a && p === nx, names = p.items.map(i => store.get(i.ex)?.name).filter(Boolean); return `<div class="c ${up ? 'next' : ''}"><div class="r"><h2>${h(p.name)}</h2><button class="tx" data-a="editPlan" data-id="${p.id}">עריכת תוכנית</button></div><p>${h(names.join(', ')) || 'עוד אין תרגילים'}</p>${last ? `<p class="m">בפעם האחרונה: ${day(last.start)}, ${mins(M.minutes(last))}</p>` : ''}${names.length ? `<button class="big ${up ? 'go' : ''}" data-a="start" data-id="${p.id}" style="margin-top:12px" ${a ? 'disabled' : ''}>התחלת אימון</button>` : `<button class="big ${up ? 'go' : ''}" data-a="editPlan" data-id="${p.id}" style="margin-top:12px">הוספת תרגילים</button>`}</div>`; }).join('')}
+  <button class="tx wide" data-a="newPlan">תוכנית אימונים חדשה</button>`;
 }
 
 /* ---- a workout: live, or an old one being corrected ---- */
@@ -49,14 +51,14 @@ function vWorkout() {
 }
 const localIso = t => { const d = new Date(t); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 function card(i, w, ws, live) {
-  const open = ui.open === i.id, done = M.isComplete(i), x = store.get(i.ex), n = M.doneSets(i).length, prev = M.previous(i.ex, w, ws);
+  const open = ui.open === i.id, done = M.isComplete(i), x = store.get(i.ex), n = M.doneSets(i).length, prev = M.previous(i, w, ws);
   const head = `${done ? `<span class="ok" role="img" aria-label="הושלם">${ico('check')}</span>` : ''}<h2 class="f">${h(exName(i))}</h2>`;
   if (!open) return `<section class="c ex ${done ? 'done' : ''}" data-ex="${i.id}"><button class="fold" data-a="open" data-id="${i.id}" aria-expanded="false">${head}<span class="m">${n ? `${n} מתוך ${sets(i.sets.length)}` : sets(i.sets.length)}</span>${ico('down')}</button>${x?.note ? `<p class="pre" data-a="open" data-id="${i.id}">${h(x.note)}</p>` : ''}</section>`;
   return `<section class="c ex ${done ? 'done' : ''}" data-ex="${i.id}"><div class="r">${head}<button class="shut" data-a="shut" data-id="${i.id}" aria-expanded="true">סגירה ${ico('up')}</button></div>
   ${x ? `<textarea class="note" id="note-${i.id}" data-note="${x.id}" rows="1" placeholder="הוספת הערה" aria-label="הערה לתרגיל" maxlength="2000">${h(x.note)}</textarea>` : ''}
   <div class="r" style="min-height:46px"><p class="m">${[i.rest ? `מנוחה: ${i.rest} שניות` : '', i.base ? `משקל נתון: ${M.fmt(i.base)} ק״ג` : ''].filter(Boolean).join('<br>')}</p>${x?.photos.length ? `<button data-a="pics" data-id="${x.id}">הצגת תמונות</button>` : ''}</div>
   <div class="s h" aria-hidden="true"><span>סט</span><span>פעם קודמת</span><span>משקל, ק״ג</span><span>חזרות</span><span>בוצע</span></div>
-  ${i.sets.map(s => { const { exact: p, guess: g } = M.previousSet(prev, s), l = M.label(s); return `<div class="s ${s.done ? 'on' : ''}" data-set="${s.id}"><b>${l}</b><span class="prev">${p ? `${p.w == null ? '' : `${M.fmt(p.w)}${prev.perSide ? ' כל צד' : ' ק״ג'}<br>`}${count(p.r, 'חזרה אחת', 'חזרות')}` : 'אין'}</span>
+  ${i.sets.map(s => { const { exact: p, guess: g } = M.previousSet(prev, s, i), l = M.label(s); return `<div class="s ${s.done ? 'on' : ''}" data-set="${s.id}"><b>${l}</b><span class="prev">${p ? `${p.w == null ? '' : `${M.fmt(p.w)}${prev.perSide ? ' כל צד' : ' ק״ג'}<br>`}${count(p.r, 'חזרה אחת', 'חזרות')}` : 'אין'}</span>
     <label class="in"><span class="${i.perSide ? 'each' : ''}"><input id="w-${s.id}" data-f="w" inputmode="decimal" autocomplete="off" enterkeyhint="done" value="${M.fmt(s.w)}" placeholder="${M.fmt(g?.w)}" aria-label="משקל, סט ${l}">${i.perSide ? 'כל צד' : ''}</span>${i.perSide || i.base ? `<small>${sum(s.w ?? g?.w, i)}</small>` : ''}</label>
     <label class="in"><input id="r-${s.id}" data-f="r" inputmode="numeric" autocomplete="off" enterkeyhint="done" value="${s.r ?? ''}" placeholder="${i.reps}" aria-label="חזרות, סט ${l}"></label>
     <button class="tick" data-a="tick" data-id="${s.id}" aria-pressed="${!!s.done}" aria-label="סט ${l} בוצע">${ico('check')}</button></div>`; }).join('')}</section>`;
@@ -66,34 +68,56 @@ const find = id => { const w = cur(); for (const i of w?.items || []) { const s 
 // Closing after at least one set counts as finished. Closing without any does not, so a skipped exercise still stands out.
 function shut(w) { const i = w.items.find(x => x.id === ui.open); if (i) i.closed = M.doneSets(i).length > 0; ui.open = null; }
 
+/* ---- the exercise library: name, photos, note, and how the weight is counted ---- */
+const thumb = x => x.photos[0] ? `<img class="th" data-photo="${x.photos[0]}" alt="">` : `<span class="th">${ico('train')}</span>`;
+const search = n => n > 7 ? '<input type="search" data-find placeholder="חיפוש תרגיל" aria-label="חיפוש תרגיל" enterkeyhint="done">' : '';
+function vLibrary() {
+  const xs = exercises();
+  return `<div class="r"><h1>התרגילים שלי</h1><button class="go" data-a="newEx">תרגיל חדש</button></div>
+  ${xs.length ? search(xs.length) : '<p class="empty">כאן נשמרים כל התרגילים שלך. יוצרים תרגיל פעם אחת, ואז בוחרים אותו בכל תוכנית אימונים.</p>'}
+  ${xs.map(x => { const ps = plansWith(x.id); return `<button class="item row" data-name="${h(x.name)}" data-a="editEx" data-id="${x.id}">${thumb(x)}<span class="f"><b>${h(x.name)}</b><span class="m">${ps.length ? h(ps.map(p => p.name).join(', ')) : 'לא נמצא באף תוכנית'}</span></span></button>`; }).join('')}`;
+}
+const calc = v => `לדוגמה: 20${v.perSide ? ' כל צד' : ''} = ${M.fmt(M.total(20, v))} ק״ג`;
+const weighing = v => `<div class="box"><div class="r"><div><h3>כל צד</h3><p class="m">המשקל שרושמים נספר פעמיים</p></div><button class="tg" role="switch" aria-checked="${v.perSide}" data-a="perSide" aria-label="כל צד"><i></i></button></div>
+  <div class="r"><label for="x-base"><h3>משקל נתון, ק״ג</h3><p class="m">מוט או מכונה, נוסף תמיד</p></label><input id="x-base" inputmode="decimal" autocomplete="off" value="${v.base ? M.fmt(v.base) : ''}" placeholder="0" style="flex:none"></div><p class="b" id="calc">${calc(v)}</p></div>`;
+function vExercise() {
+  const { x, isNew } = ui.view.draft, ps = plansWith(x.id);
+  return `<div class="r"><h1 class="f">${isNew ? 'תרגיל חדש' : 'עריכת תרגיל'}</h1><button data-a="leaveEx">${ui.view.back ? 'חזרה' : 'יציאה'}</button><button class="go" data-a="saveEx">שמירה</button></div>
+  <section class="c stack"><label>שם התרגיל<input id="x-name" data-x="name" value="${h(x.name)}" maxlength="80" placeholder="לחיצת חזה"></label>
+  <div class="pics">${x.photos.map(id => `<div class="pic"><img data-photo="${id}" alt="תמונה של התרגיל"><button data-a="delPic" data-id="${id}" aria-label="הסרת התמונה">${ico('x')}</button></div>`).join('')}<label class="pic add">הוספת<br>תמונה<input type="file" id="x-file" accept="image/*" multiple hidden></label></div>
+  <label>הערה<textarea id="x-note" data-x="note" rows="2" maxlength="2000" placeholder="גובה ספסל, אחיזה, דגשים">${h(x.note)}</textarea></label>${weighing(x)}
+  <p class="m">סטים, חזרות, מנוחה וסופר סט קובעים בכל תוכנית אימונים בנפרד. גם את חישוב המשקל אפשר לשנות שם.</p></section>
+  ${ps.length ? `<p class="m">נמצא ב${h(ps.map(p => p.name).join(', '))}</p>` : ''}${isNew || ui.view.back ? '' : '<button class="tx wide" data-a="delEx">מחיקת התרגיל</button>'}`;
+}
+
 /* ---- editing a plan: works on a draft, nothing changes until it is saved and confirmed ---- */
 function vPlan() {
-  const { plan: p, ex, isNew } = ui.view.draft;
-  return `<div class="r"><h1 class="f">${isNew ? 'אימון חדש' : 'עריכת אימון'}</h1><button data-a="leavePlan">יציאה</button><button class="go" data-a="savePlan">שמירה</button></div>
-  <label>שם האימון<input id="pname" value="${h(p.name)}" maxlength="60" placeholder="יום C"></label>
-  <div id="list" class="stack">${p.items.map(i => { const x = ex[i.ex], open = ui.open === i.id; return `<section class="c stack" data-item="${i.id}"><div class="r"><button class="fold f" data-a="openItem" data-id="${i.id}" aria-expanded="${open}"><span class="f"><h2>${h(x.name) || 'תרגיל חדש'}</h2>${open ? '' : `<span class="m">${sets(i.sets.length)}, ${count(i.reps, 'חזרה אחת', 'חזרות')}, מנוחה ${i.rest}${i.sets.some(s => s.extra) ? ', סופר סט' : ''}</span>`}</span>${ico(open ? 'up' : 'down')}</button><button class="ic grip" data-grip="${i.id}" aria-label="שינוי מקום, אפשר גם בחיצים">${ico('grip')}</button></div>${open ? editItem(i, x) : ''}</section>`; }).join('')}</div>
-  ${p.items.length ? '' : '<p class="empty">מוסיפים תרגיל ראשון, נותנים לו שם, ואפשר גם תמונות והערה.</p>'}
-  <button class="big" data-a="addEx">הוספת תרגיל</button>${isNew ? '' : '<button class="tx wide" data-a="delPlan">מחיקת האימון</button>'}`;
+  const { plan: p, isNew } = ui.view.draft, n = p.items.length;
+  return `<div class="r"><h1 class="f">${isNew ? 'תוכנית חדשה' : 'עריכת תוכנית'}</h1><button data-a="leavePlan">יציאה</button><button class="go" data-a="savePlan">שמירה</button></div>
+  <label>שם תוכנית האימונים<input id="pname" value="${h(p.name)}" maxlength="60" placeholder="יום C"></label>
+  ${n > 1 ? `<p class="m">כדי לשנות סדר, גוררים את הסימן ≡ למעלה או למטה.</p>` : ''}
+  <div id="list" class="stack">${p.items.map((i, k) => { const x = store.get(i.ex), open = ui.open === i.id; return `<section class="c stack" data-item="${i.id}"><div class="r"><button class="fold f" data-a="openItem" data-id="${i.id}" aria-expanded="${open}"><b class="num">${k + 1}</b><span class="f"><h2>${h(x.name)}</h2>${open ? '' : `<span class="m">${sets(i.sets.length)}, ${count(i.reps, 'חזרה אחת', 'חזרות')}, מנוחה ${i.rest}${i.sets.some(s => s.extra) ? ', סופר סט' : ''}</span>`}</span>${ico(open ? 'up' : 'down')}</button><button class="ic grip" data-grip="${i.id}" aria-label="שינוי מקום, אפשר גם בחיצים">${ico('grip')}</button></div>${open ? editItem(i, x, k, n) : ''}</section>`; }).join('')}</div>
+  ${n ? '' : '<p class="empty">בוחרים תרגילים מהמאגר שלך, ואז קובעים לכל אחד סטים, חזרות ומנוחה.</p>'}
+  <button class="big" data-a="addEx">הוספת תרגילים</button>${isNew ? '' : '<button class="tx wide" data-a="delPlan">מחיקת התוכנית</button>'}`;
 }
 const step = (l, f, v) => `<div class="st"><p class="m">${l}</p><div><button data-a="step" data-f="${f}" data-v="1" aria-label="${l}, להוסיף">+</button><input id="i-${f}" data-i="${f}" inputmode="numeric" value="${v}" aria-label="${l}"><button data-a="step" data-f="${f}" data-v="-1" aria-label="${l}, להפחית">−</button></div></div>`;
-function editItem(i, x) {
-  const extra = i.sets.some(s => s.extra), also = plans().filter(p => p.id !== ui.view.draft.plan.id && p.items.some(k => k.ex === x.id));
-  return `${also.length ? `<p class="m">התרגיל נמצא גם ב${also.map(p => h(p.name)).join(', ')}. שם, תמונות, הערה וחישוב המשקל משותפים.</p>` : ''}
-  <label>שם התרגיל<input id="x-name" data-x="name" value="${h(x.name)}" maxlength="80" placeholder="לחיצת חזה"></label>
-  <div class="pics">${x.photos.map(id => `<div class="pic"><img data-photo="${id}" alt="תמונה של התרגיל"><button data-a="delPic" data-id="${id}" aria-label="הסרת התמונה">${ico('x')}</button></div>`).join('')}<label class="pic add">הוספת<br>תמונה<input type="file" id="x-file" accept="image/*" multiple hidden></label></div>
-  <label>הערה<textarea id="x-note" data-x="note" rows="2" maxlength="2000" placeholder="גובה ספסל, אחיזה, דגשים">${h(x.note)}</textarea></label>
-  <div class="g3">${step('סטים', 'sets', i.sets.length)}${step('חזרות', 'reps', i.reps)}${step('מנוחה, שניות', 'rest', i.rest)}</div>
-  <div class="box"><div class="r"><div><h3>כל צד</h3><p class="m">המשקל שרושמים נספר פעמיים</p></div><button class="tg" role="switch" aria-checked="${x.perSide}" data-a="perSide" aria-label="כל צד"><i></i></button></div>
-  <div class="r"><label for="x-base"><h3>משקל נתון, ק״ג</h3><p class="m">מוט או מכונה, נוסף תמיד</p></label><input id="x-base" data-x="base" inputmode="decimal" autocomplete="off" value="${x.base ? M.fmt(x.base) : ''}" placeholder="0" style="flex:none"></div><p class="b" id="calc">${calc(x)}</p></div>
+function editItem(i, x, k, n) {
+  const extra = i.sets.some(s => s.extra);
+  return `<div class="g3">${step('סטים', 'sets', i.sets.length)}${step('חזרות', 'reps', i.reps)}${step('מנוחה, שניות', 'rest', i.rest)}</div>
   <div class="r"><div><h3>סופר סט</h3><p class="m">סט נוסף של אותו תרגיל, במשקל אחר</p></div><button class="tg" role="switch" aria-checked="${extra}" data-a="super" aria-label="סופר סט"><i></i></button></div>
   ${extra ? `<div class="chips"><span class="m">באילו סטים?</span>${i.sets.map((s, k) => `<button data-a="extra" data-id="${s.id}" aria-pressed="${s.extra}" aria-label="סופר סט בסט ${k + 1}">${k + 1}</button>`).join('')}</div><p class="m">סדר הסטים: ${i.sets.map((s, k) => `${k + 1}${s.extra ? `, ${k + 1}A` : ''}`).join(', ')}</p>` : ''}
-  <button class="tx" data-a="delItem" data-id="${i.id}">הסרת התרגיל מהאימון</button>`;
+  ${weighing(M.variant(i, x))}<p class="m">כל מה שכאן נקבע רק לתוכנית הזו.</p>
+  ${n > 1 ? `<div class="r"><h3>מקום ${k + 1} מתוך ${n}</h3><div class="r"><button class="ic" data-a="move" data-v="-1" aria-label="להקדים" ${k ? '' : 'disabled'}>${ico('up')}</button><button class="ic" data-a="move" data-v="1" aria-label="לאחר" ${k < n - 1 ? '' : 'disabled'}>${ico('down')}</button></div></div>` : ''}
+  <div class="r"><button class="tx" data-a="editEx" data-id="${x.id}">שם, תמונות והערה</button><button class="tx" data-a="delItem" data-id="${i.id}">הסרה מהתוכנית</button></div>`;
 }
-const calc = x => `לדוגמה: 20${x.perSide ? ' כל צד' : ''} = ${M.fmt(M.total(20, x))} ק״ג`;
-const curItem = () => { const d = ui.view.draft, i = d.plan.items.find(x => x.id === ui.open); return { d, i, x: i && d.ex[i.ex] }; };
+const curItem = () => { const d = ui.view.draft, i = d.plan.items.find(x => x.id === ui.open); return { d, i, x: i && store.get(i.ex) }; };
 const newSets = n => Array.from({ length: n }, () => ({ id: M.newId('sl'), extra: false }));
-function addItem(x) { const d = ui.view.draft, i = { id: M.newId('pi'), ex: x.id, reps: 8, rest: 90, sets: newSets(3) }; d.ex[x.id] = structuredClone(x); d.plan.items.push(i); d.dirty = true; ui.open = i.id; close(); render(); document.querySelector(`[data-item="${i.id}"]`).scrollIntoView({ block: 'start' }); scrollBy(0, -70); return i; }
+const newItem = ex => ({ id: M.newId('pi'), ex, reps: 8, rest: 90, perSide: null, base: null, sets: newSets(3) });
 const touch = () => { ui.view.draft.dirty = true; keep(); };
+const showItem = id => { const el = document.querySelector(`[data-item="${id}"]`); if (el) { el.scrollIntoView({ block: 'center' }); } };
+// Changes how the weight is counted: in the exercise itself, or for one plan only. A plan that matches the exercise again goes back to following it.
+function weigh(k, v) { if (ui.view.k === 'ex') ui.view.draft.x[k] = v; else { const { i, x } = curItem(); i[k] = v === x[k] ? null : v; } touch(); }
+const weighed = () => { if (ui.view.k === 'ex') return ui.view.draft.x; const { i, x } = curItem(); return M.variant(i, x); };
 
 /* ---- history ---- */
 let shown = 30;
@@ -160,7 +184,7 @@ function render() {
   later = false; const v = ui.view;
   if ((v?.k === 'active' && !active()) || (v?.k === 'detail' && !store.get(v.id))) ui.view = null;
   const k = ui.view?.k;
-  app.innerHTML = k === 'active' || k === 'past' ? vWorkout() : k === 'plan' ? vPlan() : k === 'detail' ? vDetail(store.get(ui.view.id)) : k === 'settings' ? vSettings() : ui.tab === 'history' ? vHistory() : ui.tab === 'progress' ? vProgress() : vHome();
+  app.innerHTML = k === 'active' || k === 'past' ? vWorkout() : k === 'plan' ? vPlan() : k === 'ex' ? vExercise() : k === 'detail' ? vDetail(store.get(ui.view.id)) : k === 'settings' ? vSettings() : ui.tab === 'library' ? vLibrary() : ui.tab === 'history' ? vHistory() : ui.tab === 'progress' ? vProgress() : vHome();
   $('#tabs').innerHTML = `<div>${TABS.map(([t, n]) => `<button data-a="tab" data-id="${t}" ${t === ui.tab ? 'aria-current="page"' : ''}>${ico(t)}${n}</button>`).join('')}</div>`;
   app.querySelectorAll('textarea').forEach(grow); pictures(app); keep(); ro.disconnect(); if ($('#chart')) { chart(); ro.observe($('#chart')); }
 }
@@ -178,12 +202,12 @@ let toastT, undo = null;
 function toast(msg, act, label = 'ביטול') { undo = act || null; const t = $('#toast'); t.innerHTML = `<span>${h(msg)}</span>${act ? `<button data-a="undo">${label}</button>` : ''}`; t.hidden = false; clearTimeout(toastT); if (label !== 'עדכון') toastT = setTimeout(() => t.hidden = true, act ? 7000 : 3200); }
 
 /* ---- actions ---- */
-const dirtyLeave = ok => ui.view?.k === 'plan' && ui.view.draft.dirty || ui.view?.k === 'past' && ui.view.draft.dirty ? ask('לצאת בלי לשמור?', 'השינויים שעשית לא יישמרו.', [['להישאר בעריכה', () => {}, 'go'], ['לצאת בלי לשמור', () => { dropDraftPics(); ok(); }]]) : (dropDraftPics(), ok());
+const dirtyLeave = (ok, v = ui.view) => v?.draft?.dirty || v?.back?.draft?.dirty && ok.all ? ask('לצאת בלי לשמור?', 'השינויים שעשית לא יישמרו.', [['להישאר בעריכה', () => {}, 'go'], ['לצאת בלי לשמור', () => { dropDraftPics(); ok(); }]]) : (dropDraftPics(), ok());
 function dropDraftPics() { for (const id of ui.view?.draft?.added || []) store.dropPhoto(id); }
 const act = {
   answer(d) { const f = after[d.id]; close(); f?.(); }, close,
   undo() { const u = undo; undo = null; $('#toast').hidden = true; u?.(); },
-  tab(d) { dirtyLeave(() => { pick = -1; go(null, d.id); }); },
+  tab(d) { const ok = () => { pick = -1; go(null, d.id); }; ok.all = true; dirtyLeave(ok); },
   back() { go(null); }, settings() { go({ k: 'settings' }); }, older() { shown += 30; render(); },
   detail(d) { go({ k: 'detail', id: d.id }); },
 
@@ -195,7 +219,7 @@ const act = {
     const { w, i, s } = find(d.id); if (!s) return;
     if (ui.view.k === 'past') ui.view.draft.dirty = true;
     if (s.done) { s.done = 0; saveCur(w); return render(); }
-    const ws = workouts(), g = M.previousSet(M.previous(i.ex, w, ws), s).guess;
+    const ws = workouts(), g = M.previousSet(M.previous(i, w, ws), s, i).guess;
     s.w ??= g?.w ?? null; s.r ??= i.reps;
     if (s.w == null) { s.r = $(`#r-${s.id}`).value === '' ? null : s.r; toast('קודם רושמים משקל, ואז מסמנים.'); return $(`#w-${s.id}`).focus(); }
     const before = M.best(M.progress(i.ex, ws), s.a ? 'extra' : 'main'), now = M.total(s.w, i), mine = Math.max(0, ...M.doneSets(i).filter(x => x.a === s.a).map(x => M.total(x.w, i)));
@@ -214,29 +238,48 @@ const act = {
   savePast() { const { dirty, ...w } = ui.view.draft; if (!M.setCount(w)) return toast('צריך להשאיר לפחות סט אחד מסומן.'); store.save(w); go({ k: 'detail', id: w.id }); toast('התיקון נשמר.'); },
   delPast(d) { const w = structuredClone(store.get(d.id)); ask('למחוק את האימון?', `${h(w.planName)}, ${day(w.start)}`, [['לא, להשאיר', () => {}, 'go'], ['כן, למחוק', () => { store.remove(w.id); go(null); toast('האימון נמחק.', () => { store.save(w); render(); }); }]]); },
 
-  editPlan(d) { const p = structuredClone(store.get(d.id)); p.items = p.items.filter(i => store.get(i.ex)); ui.open = null; go({ k: 'plan', draft: { plan: p, ex: Object.fromEntries(p.items.map(i => [i.ex, structuredClone(store.get(i.ex))])), added: [] } }); if (!p.items.length) act.addEx(); },
-  newPlan() { const ps = plans(); ui.open = null; go({ k: 'plan', draft: { isNew: true, added: [], ex: {}, plan: { id: M.newId('pl'), type: 'plan', name: '', order: (ps[ps.length - 1]?.order || 0) + 100, items: [] } } }); $('#pname').focus(); },
+  editPlan(d) { const p = structuredClone(store.get(d.id)); p.items = p.items.filter(i => store.get(i.ex)); ui.open = null; go({ k: 'plan', draft: { plan: p } }); if (!p.items.length) act.addEx(); },
+  newPlan() { const ps = plans(); ui.open = null; go({ k: 'plan', draft: { isNew: true, plan: { id: M.newId('pl'), type: 'plan', name: '', order: (ps[ps.length - 1]?.order || 0) + 100, items: [] } } }); $('#pname').focus(); },
   leavePlan() { dirtyLeave(() => go(null)); },
   savePlan() {
-    const { plan: p, ex, isNew } = ui.view.draft; p.name = p.name.trim();
-    if (!p.name) { toast('צריך לתת שם לאימון.'); return $('#pname').focus(); }
-    const bad = p.items.find(i => !ex[i.ex].name.trim()); if (bad) { ui.open = bad.id; render(); toast('צריך לתת שם לתרגיל.'); return $('#x-name').focus(); }
-    ask(`לשמור את השינויים ב${h(p.name)}?`, isNew ? '' : 'השינויים יחולו מהאימון הבא. אימונים שכבר נשמרו לא ישתנו.', [['כן, לשמור', () => {
-      const xs = p.items.map(i => ({ ...ex[i.ex], name: ex[i.ex].name.trim(), note: ex[i.ex].note.trim() })).filter(x => { const o = store.get(x.id); return !o || JSON.stringify(M.clean({ ...o, t: 0 })) !== JSON.stringify(M.clean({ ...x, t: 0 })); });
-      const used = new Set(xs.flatMap(x => x.photos)); for (const id of ui.view.draft.added) if (!used.has(id)) store.dropPhoto(id);
-      store.save(p, ...xs); go(null); toast('האימון נשמר.'); }, 'go'], ['חזרה לעריכה', () => {}], ['ביטול השינויים', () => { dropDraftPics(); go(null); }, 'tx']]);
+    const { plan: p, isNew } = ui.view.draft; p.name = p.name.trim();
+    if (!p.name) { toast('צריך לתת שם לתוכנית.'); return $('#pname').focus(); }
+    ask(`לשמור את ${isNew ? 'התוכנית' : 'השינויים ב'}${isNew ? ' ' : ''}${h(p.name)}?`, isNew ? '' : 'השינויים יחולו מהאימון הבא. אימונים שכבר נשמרו לא ישתנו.', [['כן, לשמור', () => { store.save(p); go(null); toast('התוכנית נשמרה.'); }, 'go'], ['חזרה לעריכה', () => {}], ['ביטול השינויים', () => go(null), 'tx']]);
   },
-  delPlan() { const p = structuredClone(store.get(ui.view.draft.plan.id)); ask(`למחוק את ${h(p.name)}?`, 'ההיסטוריה והתרגילים נשארים. רק האימון עצמו נמחק.', [['לא, להשאיר', () => {}, 'go'], ['כן, למחוק', () => { dropDraftPics(); store.remove(p.id); go(null); toast('האימון נמחק.', () => { store.save(p); render(); }); }]]); },
+  delPlan() { const p = structuredClone(store.get(ui.view.draft.plan.id)); ask(`למחוק את ${h(p.name)}?`, 'ההיסטוריה והתרגילים שבמאגר נשארים. רק התוכנית נמחקת.', [['לא, להשאיר', () => {}, 'go'], ['כן, למחוק', () => { store.remove(p.id); go(null); toast('התוכנית נמחקה.', () => { store.save(p); render(); }); }]]); },
   openItem(d) { ui.open = ui.open === d.id ? null : d.id; render(); },
-  addEx() { const here = new Set(ui.view.draft.plan.items.map(i => i.ex)), xs = store.all('exercise').filter(x => !here.has(x.id)).sort((a, b) => a.name.localeCompare(b.name, 'he')); if (!xs.length) return act.newEx(); sheet(`<div class="r"><h2>הוספת תרגיל</h2><button data-a="close">סגירה</button></div><button class="go big" data-a="newEx">תרגיל חדש</button><p class="m">או תרגיל שכבר יצרת:</p>${xs.map(x => `<button class="item b" data-a="pickEx" data-id="${x.id}">${h(x.name)}</button>`).join('')}`); },
-  newEx() { addItem({ id: M.newId('ex'), type: 'exercise', name: '', note: '', perSide: false, base: 0, photos: [] }); $('#x-name').focus({ preventScroll: true }); },
-  pickEx(d) { addItem(store.get(d.id)); },
-  delItem(d) { const D = ui.view.draft, at = D.plan.items.findIndex(i => i.id === d.id), [i] = D.plan.items.splice(at, 1); touch(); render(); toast('התרגיל הוסר.', () => { if (ui.view?.draft !== D) return; D.plan.items.splice(at, 0, i); render(); }); },
+  move(d) { const it = ui.view.draft.plan.items, a = it.findIndex(i => i.id === ui.open), b = a + +d.v; if (!it[b]) return; it.splice(b, 0, it.splice(a, 1)[0]); touch(); render(); showItem(ui.open); },
+  addEx() {
+    const here = new Set(ui.view.draft.plan.items.map(i => i.ex)), xs = exercises();
+    sheet(`<div class="r"><h2>הוספת תרגילים</h2><button data-a="close">סגירה</button></div>${xs.length ? '' : '<p>המאגר עוד ריק. יוצרים תרגיל, והוא יישמר במאגר ויתווסף לתוכנית הזו.</p>'}${search(xs.length)}
+    ${xs.map(x => here.has(x.id) ? `<div class="item row" data-name="${h(x.name)}">${thumb(x)}<span class="f"><b>${h(x.name)}</b><span class="m">כבר בתוכנית</span></span></div>` : `<button class="item row" data-name="${h(x.name)}" data-a="mark" data-id="${x.id}" aria-pressed="false">${thumb(x)}<b class="f">${h(x.name)}</b><span class="mk">${ico('check')}</span></button>`).join('')}
+    <div class="foot"><button class="${xs.length ? '' : 'go'}" data-a="newEx">תרגיל חדש</button>${xs.some(x => !here.has(x.id)) ? '<button class="go f" id="addgo" data-a="addMarked" disabled>הוספה לתוכנית</button>' : ''}</div>`);
+  },
+  mark(d) { const b = dlg.querySelector(`[data-id="${d.id}"]`); b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); const n = dlg.querySelectorAll('[aria-pressed=true]').length, g = $('#addgo'); g.disabled = !n; g.textContent = n > 1 ? `הוספת ${n} תרגילים` : 'הוספה לתוכנית'; },
+  addMarked() { const its = [...dlg.querySelectorAll('[aria-pressed=true]')].map(b => newItem(b.dataset.id)); ui.view.draft.plan.items.push(...its); ui.open = its.length === 1 ? its[0].id : null; touch(); close(); render(); showItem(its[0].id); },
+  delItem(d) { const D = ui.view.draft, at = D.plan.items.findIndex(i => i.id === d.id), [i] = D.plan.items.splice(at, 1); touch(); render(); toast('התרגיל הוסר מהתוכנית.', () => { if (ui.view?.draft !== D) return; D.plan.items.splice(at, 0, i); render(); }); },
+
+  newEx() { const back = ui.view?.k === 'plan' ? ui.view : null; close(); go({ k: 'ex', back, draft: { isNew: true, added: [], x: { id: M.newId('ex'), type: 'exercise', name: '', note: '', perSide: false, base: 0, photos: [] } } }); $('#x-name').focus({ preventScroll: true }); },
+  editEx(d) { go({ k: 'ex', back: ui.view?.k === 'plan' ? ui.view : null, draft: { added: [], x: structuredClone(store.get(d.id)) } }); },
+  leaveEx() { const back = ui.view.back; dirtyLeave(() => { go(back); if (back) showItem(ui.open); }); },
+  saveEx() {
+    const { x, isNew, added } = ui.view.draft, back = ui.view.back; x.name = x.name.trim(); x.note = x.note.trim();
+    if (!x.name) { toast('צריך לתת שם לתרגיל.'); return $('#x-name').focus(); }
+    if (exercises().some(o => o.id !== x.id && o.name === x.name)) { toast('כבר יש במאגר תרגיל בשם הזה.'); return $('#x-name').focus(); }
+    for (const id of added) if (!x.photos.includes(id)) store.dropPhoto(id);
+    store.save(x);
+    if (back && isNew) { const i = newItem(x.id); back.draft.plan.items.push(i); back.draft.dirty = true; ui.open = i.id; }
+    go(back); if (back) showItem(ui.open); toast(back && isNew ? 'התרגיל נשמר במאגר ונוסף לתוכנית.' : 'התרגיל נשמר במאגר.');
+  },
+  delEx() {
+    const x = structuredClone(store.get(ui.view.draft.x.id)), ps = plansWith(x.id).map(p => structuredClone(p));
+    ask(`למחוק את ${h(x.name)}?`, `${ps.length ? `התרגיל יוסר גם מ${h(ps.map(p => p.name).join(', '))}. ` : ''}אימונים שכבר נשמרו לא ישתנו.`, [['לא, להשאיר', () => {}, 'go'], ['כן, למחוק', () => { dropDraftPics(); store.remove(x.id); if (ps.length) store.save(...ps.map(p => ({ ...p, items: p.items.filter(i => i.ex !== x.id) }))); go(null); toast('התרגיל נמחק.', () => { store.save(x, ...ps); render(); }); }]]);
+  },
   step(d) { const { i } = curItem(), by = { sets: 1, reps: 1, rest: 15 }[d.f]; setNum(d.f, (d.f === 'sets' ? i.sets.length : i[d.f]) + d.v * by); render(); },
-  perSide() { const { x } = curItem(); x.perSide = !x.perSide; touch(); render(); },
+  perSide() { weigh('perSide', !weighed().perSide); render(); },
   super() { const { i } = curItem(), on = i.sets.some(s => s.extra); i.sets.forEach((s, k) => s.extra = !on && k === i.sets.length - 1); touch(); render(); },
   extra(d) { const s = curItem().i.sets.find(x => x.id === d.id); s.extra = !s.extra; touch(); render(); },
-  delPic(d) { const { x } = curItem(), at = x.photos.indexOf(d.id); x.photos.splice(at, 1); touch(); render(); toast('התמונה הוסרה.', () => { if (ui.view?.k !== 'plan') return; x.photos.splice(at, 0, d.id); render(); }); },
+  delPic(d) { const D = ui.view.draft, { x } = D, at = x.photos.indexOf(d.id); x.photos.splice(at, 1); touch(); render(); toast('התמונה הוסרה.', () => { if (ui.view?.draft !== D) return; x.photos.splice(at, 0, d.id); render(); }); },
 
   theme(d) { applyTheme(d.id); store.save({ ...store.get('settings'), theme: d.id }); render(); },
   syncNow() { dbx.sync(); },
@@ -269,14 +312,16 @@ document.addEventListener('input', e => {
     if (ui.view.k === 'past') ui.view.draft.dirty = true; return void saveCur(w); }
   if (d.note) { grow(t); clearTimeout(noteT); const id = d.note, v = t.value; noteT = setTimeout(() => store.save({ ...store.get(id), note: v }), 250); return; }
   if (t.id === 'pname') { ui.view.draft.plan.name = t.value; return touch(); }
-  if (d.x) { const { x } = curItem(); if (d.x === 'base') { x.base = M.parseNum(t.value) || 0; $('#calc').textContent = calc(x); } else { x[d.x] = t.value; if (d.x === 'note') grow(t); else t.closest('section').querySelector('h2').textContent = t.value || 'תרגיל חדש'; } return touch(); }
+  if (t.id === 'x-base') { weigh('base', M.parseNum(t.value) || 0); $('#calc').textContent = calc(weighed()); return; }
+  if (d.x) { ui.view.draft.x[d.x] = t.value; if (d.x === 'note') grow(t); return touch(); }
+  if ('find' in d) { const q = t.value.trim().toLowerCase(); for (const el of (dlg.open ? dlg : app).querySelectorAll('[data-name]')) el.hidden = !el.dataset.name.toLowerCase().includes(q); return; }
   if (t.id === 'pstart' || t.id === 'pmin') { const w = ui.view.draft, len = w.end - w.start; if (t.id === 'pstart') { const v = +new Date(t.value); if (v) { w.start = v; w.end = v + len; } } else w.end = w.start + Math.max(1, M.parseNum(t.value) || 1) * 60000; touch(); }
 });
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.i) { setNum(t.dataset.i, M.parseNum(t.value) ?? 0); later = true; }
   if (t.id === 'pex') { ui.ex = t.value; pick = -1; t.blur(); render(); }
-  if (t.id === 'x-file') { const { d, x } = curItem(); for (const f of t.files) { try { const id = M.newId('ph'); await store.putPhoto(id, { buf: await shrink(f), up: false }); d.added.push(id); x.photos.push(id); } catch { toast('לא הצלחתי לקרוא את התמונה.'); } } if (ui.view?.draft === d) { touch(); render(); } }
+  if (t.id === 'x-file') { const d = ui.view.draft, { x } = d; for (const f of t.files) { try { const id = M.newId('ph'); await store.putPhoto(id, { buf: await shrink(f), up: false }); d.added.push(id); x.photos.push(id); } catch { toast('לא הצלחתי לקרוא את התמונה.'); } } if (ui.view?.draft === d) { touch(); render(); } }
   if (t.id === 'restore' && t.files[0]) { const text = await t.files[0].text(); t.value = ''; ask('לשחזר מהגיבוי?', 'מה שנמצא בקובץ יחליף את הגרסה שבטלפון. אימונים שלא נמצאים בקובץ יישארו.', [['כן, לשחזר', async () => { try { const n = await store.importAll(text); applyTheme(store.get('settings').theme); render(); toast(`השחזור הושלם: ${count(n, 'אימון אחד', 'אימונים')}.`); } catch (x) { toast(x.message === 'newer-version' ? 'הגיבוי נוצר בגרסה חדשה יותר של האפליקציה.' : 'הקובץ הזה הוא לא גיבוי של האפליקציה.'); } }, 'go'], ['ביטול', () => {}]]); }
 });
 async function shrink(file) { // longest side 1400 px, JPEG
@@ -284,7 +329,7 @@ async function shrink(file) { // longest side 1400 px, JPEG
 }
 
 /* ---- the keyboard closes on a tap elsewhere or on a drag ---- */
-document.addEventListener('focusin', e => { if (typing() && e.target.type !== 'file') { document.body.classList.add('typing'); if (e.target.matches('.in input,.st input,[data-x=base]')) setTimeout(() => e.target.select?.(), 0); } });
+document.addEventListener('focusin', e => { if (typing() && e.target.type !== 'file') { document.body.classList.add('typing'); if (e.target.matches('.in input,.st input,#x-base')) setTimeout(() => e.target.select?.(), 0); } });
 // A redraw waits until the finger is up and its click has landed, otherwise the button under it would be replaced mid-tap.
 let down = false;
 const settle = () => setTimeout(() => { if (down || typing()) return; document.body.classList.remove('typing'); if (later) render(); }, 80);
@@ -299,13 +344,22 @@ document.addEventListener('keydown', e => {
   const g = e.target.dataset?.grip; if (g && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); const it = ui.view.draft.plan.items, a = it.findIndex(i => i.id === g), b = a + (e.key === 'ArrowUp' ? -1 : 1); if (it[b]) { it.splice(b, 0, it.splice(a, 1)[0]); touch(); render(); document.querySelector(`[data-grip="${g}"]`).focus(); } }
 });
 
-/* ---- dragging exercises into order ---- */
+/* ---- dragging exercises into order: cards fold up, the held one follows the finger, the rest make room ---- */
 document.addEventListener('pointerdown', e => {
   const g = e.target.closest('[data-grip]'); if (!g) return; e.preventDefault();
-  const el = g.closest('[data-item]'), list = $('#list'); el.classList.add('drag');
-  const move = ev => { const y = ev.clientY; for (const o of list.children) { if (o === el) continue; const r = o.getBoundingClientRect(), mid = r.top + r.height / 2, before = el.compareDocumentPosition(o) & Node.DOCUMENT_POSITION_PRECEDING; if (before && y < mid) { list.insertBefore(el, o); break; } if (!before && y > mid) { list.insertBefore(el, o.nextSibling); break; } } if (y < 90) scrollBy(0, -9); else if (y > innerHeight - 110) scrollBy(0, 9); };
-  const end = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); const p = ui.view.draft.plan, ids = [...list.children].map(x => x.dataset.item); if (ids.join() !== p.items.map(i => i.id).join()) { p.items.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); touch(); } render(); };
-  addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  const el = g.closest('[data-item]'), list = $('#list'), cards = [...list.children], from = cards.indexOf(el), was = el.getBoundingClientRect().top;
+  list.classList.add('sorting'); el.classList.add('drag'); scrollBy(0, el.getBoundingClientRect().top - was);
+  const s0 = scrollY, y0 = e.clientY, off = was - el.getBoundingClientRect().top, box = cards.map(c => { const r = c.getBoundingClientRect(); return { top: r.top, h: r.height, mid: r.top + r.height / 2 }; }), gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+  let y = y0, to = from;
+  const draw = () => {
+    const dy = y - y0 + scrollY - s0 + off, top = box[from].top + dy, bottom = top + box[from].h; el.style.transform = `translateY(${dy}px)`;
+    to = cards.filter((_, k) => k !== from && box[k].mid < (k < from ? top : bottom)).length;
+    cards.forEach((c, k) => { if (k !== from) c.style.transform = k > from && k <= to ? `translateY(${-box[from].h - gap}px)` : k < from && k >= to ? `translateY(${box[from].h + gap}px)` : ''; });
+  };
+  const roll = setInterval(() => { const v = y < 110 ? -8 : y > innerHeight - 130 ? 8 : 0, was = scrollY; if (v && y !== y0) { scrollBy(0, v); if (scrollY !== was) draw(); } }, 16);
+  const move = ev => { if (ev.pointerId !== e.pointerId) return; y = ev.clientY; draw(); };
+  const end = ev => { if (ev.pointerId !== e.pointerId) return; clearInterval(roll); removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); const it = ui.view?.draft?.plan?.items; if (it && ev.type === 'pointerup' && to !== from) { it.splice(to, 0, it.splice(from, 1)[0]); touch(); } ui.open = null; render(); };
+  draw(); addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
 });
 
 /* ---- start ---- */
@@ -316,7 +370,9 @@ addEventListener('online', () => dbx.sync());
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (dbx.connected()) dbx.sync(); } else { dbx.sync(); if (!ui.view) renderSoon(); navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {}); } });
 try { applyTheme(localStorage.getItem('gym.theme') || 'wine'); } catch { applyTheme('wine'); }
 try {
-  await store.open(); applyTheme(store.get('settings')?.theme); render(); dbx.sync();
+  await store.open(); applyTheme(store.get('settings')?.theme);
+  const d = ui.view?.k === 'plan' && ui.view.draft; if (d) d.plan.items = d.plan.items.filter(i => store.get(i.ex));
+  render(); dbx.sync();
 } catch (e) {
   console.error(e); app.innerHTML = `<h1>האפליקציה לא נפתחה</h1><p>${e.message === 'newer-version' ? 'הנתונים בטלפון נשמרו בגרסה חדשה יותר. צריך לסגור את האפליקציה ולפתוח שוב.' : 'הטלפון לא נתן גישה לאחסון. אם הדפדפן במצב פרטי, צריך לפתוח במצב רגיל.'}</p>`;
 }

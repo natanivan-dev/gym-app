@@ -51,7 +51,7 @@ export async function sync() {
   if (!connected()) return;
   if (running) { again = true; return; }
   running = true; again = false; clearTimeout(timer); set('busy');
-  let wait = 0;
+  let wait = 0, least = 500;
   try {
     for (let tries = 0; ; tries++) {
       let rev = null, push = true;
@@ -81,10 +81,11 @@ export async function sync() {
     if (e.auth) set('expired');
     else if (e.message === 'newer-version') set('newer');
     else if (e.http === 409 && /insufficient_space/.test(e.why)) set('full');
-    else if (e.http === 429 || e.http >= 500) { set('offline'); wait = Math.max(30, e.wait) * 1000; }
+    else if (e.http === 429 || e.http >= 500) { set('offline'); wait = least = Math.max(30, e.wait) * 1000; }
     else if (e instanceof TypeError) { set('offline'); wait = 60000; }
     else { console.error(e); set('error'); }
   }
   running = false;
-  if (wait) soon(wait); else if (again) soon(500);
+  // Asked again meanwhile (a change, or the connection came back): retry soon, unless Dropbox itself asked to wait.
+  if (again) soon(least); else if (wait) soon(wait);
 }

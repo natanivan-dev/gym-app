@@ -27,7 +27,7 @@ const list = v => Array.isArray(v) ? v.filter(x => x && typeof x === 'object') :
 const okId = v => typeof v === 'string' && /^[\w-]{1,80}$/.test(v);
 const TYPES = {
   exercise: d => ({ name: str(d.name, 80), note: str(d.note, 2000), perSide: !!d.perSide, base: kg(d.base) ?? 0, photos: (Array.isArray(d.photos) ? d.photos : []).filter(okId) }),
-  plan: d => ({ name: str(d.name, 60), order: Number(d.order) || 0, items: list(d.items).filter(i => okId(i.id) && okId(i.ex)).map(i => ({ id: i.id, ex: i.ex, reps: int(i.reps, 1, 999, 8), rest: int(i.rest, 0, 3600, 90), sets: list(i.sets).filter(s => okId(s.id)).map(s => ({ id: s.id, extra: !!s.extra })) })) }),
+  plan: d => ({ name: str(d.name, 60), order: Number(d.order) || 0, items: list(d.items).filter(i => okId(i.id) && okId(i.ex)).map(i => ({ id: i.id, ex: i.ex, reps: int(i.reps, 1, 999, 8), rest: int(i.rest, 0, 3600, 90), perSide: i.perSide == null ? null : !!i.perSide, base: kg(i.base), sets: list(i.sets).filter(s => okId(s.id)).map(s => ({ id: s.id, extra: !!s.extra })) })) }),
   workout: d => ({ status: d.status === 'active' ? 'active' : 'done', plan: okId(d.plan) ? d.plan : '', planName: str(d.planName, 60), start: Number(d.start) || 0, end: Number(d.end) || 0,
     items: list(d.items).filter(i => okId(i.id) && okId(i.ex)).map(i => ({ id: i.id, ex: i.ex, name: str(i.name, 80), perSide: !!i.perSide, base: kg(i.base) ?? 0, reps: int(i.reps, 1, 999, 8), rest: int(i.rest, 0, 3600, 0), closed: !!i.closed,
       sets: list(i.sets).filter(s => okId(s.id)).map(s => ({ id: s.id, n: int(s.n, 1, 99, 1), a: !!s.a, w: kg(s.w), r: s.r == null ? null : int(s.r, 0, 999, null), done: Number(s.done) || 0 })) })) }),
@@ -58,6 +58,9 @@ export const total = (w, x) => w == null ? null : Math.round(((x.base || 0) + w 
 export const fmt = n => n == null ? '' : String(Math.round(n * 100) / 100);
 export const label = s => s.n + (s.a ? 'A' : '');
 
+// How the weight is counted in one plan: the plan's own setting if it has one (not null), otherwise the exercise's.
+export const variant = (i, x) => ({ perSide: i.perSide ?? x.perSide, base: i.base ?? x.base });
+
 /* ---- workouts ---- */
 export const doneSets = i => i.sets.filter(s => s.done);
 export const isComplete = i => i.sets.length > 0 && (doneSets(i).length === i.sets.length || (i.closed && doneSets(i).length > 0));
@@ -68,7 +71,7 @@ export const minutes = w => Math.max(1, Math.round((w.end - w.start) / 60000));
 export function startWorkout(plan, exercises, now = Date.now()) {
   return { id: newId('wo'), type: 'workout', status: 'active', plan: plan.id, planName: plan.name, start: now, end: 0,
     // perSide and base are copied in, so changing the exercise later never rewrites history
-    items: plan.items.filter(i => exercises[i.ex]).map(i => { const x = exercises[i.ex]; return { id: newId('it'), ex: x.id, name: x.name, perSide: x.perSide, base: x.base, reps: i.reps, rest: i.rest, closed: false,
+    items: plan.items.filter(i => exercises[i.ex]).map(i => { const x = exercises[i.ex]; return { id: newId('it'), ex: x.id, name: x.name, ...variant(i, x), reps: i.reps, rest: i.rest, closed: false,
       sets: i.sets.flatMap((s, k) => [false, ...(s.extra ? [true] : [])].map(a => ({ id: newId('st'), n: k + 1, a, w: null, r: null, done: 0 }))) }; }) };
 }
 // Ends now, unless the last tick was long ago (phone left in a pocket): then at that tick.
@@ -76,18 +79,17 @@ export function finishWorkout(w, now = Date.now()) {
   const last = Math.max(0, ...w.items.flatMap(i => i.sets.map(s => s.done)));
   return { ...w, status: 'done', end: last && now - last > 30 * 60000 ? last : now };
 }
-// The latest earlier workout in which this exercise was actually done, in any plan.
-export function previous(exId, w, workouts) {
-  let best = null;
-  for (const o of workouts) if (o.id !== w.id && o.status === 'done' && o.start < w.start && (!best || o.start > best.w.start)) {
-    const i = o.items.find(x => x.ex === exId && doneSets(x).length); if (i) best = { w: o, i };
-  }
-  return best?.i || null;
+// The latest earlier time this exercise was actually done, in any plan. One weighed the same way (each side, base weight) is preferred.
+const alike = (a, b) => a.perSide === b.perSide && a.base === b.base;
+export function previous(item, w, workouts) {
+  const old = workouts.filter(o => o.id !== w.id && o.status === 'done' && o.start < w.start).sort((a, b) => b.start - a.start).flatMap(o => o.items.filter(x => x.ex === item.ex && doneSets(x).length));
+  return old.find(x => alike(x, item)) || old[0] || null;
 }
-export function previousSet(prev, s) {
+// exact: the same set last time. guess: what to fill in. Never filled in from a time the weight was counted differently.
+export function previousSet(prev, s, item = prev) {
   if (!prev) return { exact: null, guess: null };
   const d = doneSets(prev), same = d.filter(x => x.a === s.a), exact = same.find(x => x.n === s.n) || null;
-  return { exact, guess: exact || same[same.length - 1] || null };
+  return { exact, guess: alike(prev, item) ? exact || same[same.length - 1] || null : null };
 }
 export function nextPlan(plans, workouts) {
   if (!plans.length) return null;
