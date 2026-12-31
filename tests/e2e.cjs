@@ -64,6 +64,11 @@ const remote = () => JSON.parse(box.files['/data.json'].body);
   await step('changing the bar weight later does not change history', async () => { await p.locator('nav [data-id=train]').tap(); await A('editPlan').first().tap(); await A('openItem').first().tap(); await p.fill('#x-base', '10'); await A('savePlan').tap(); await answer('כן, לשמור'); await p.locator('nav [data-id=history]').tap(); await A('detail').last().tap(); assert.match(await txt('#app'), /סה״כ 65/); });
   await step('correcting an old workout', async () => { await A('editPast').tap(); await A('open').first().tap(); await p.locator('[data-f=w]').first().fill('21'); await p.fill('#pmin', '52'); await A('savePast').tap(); const t = await txt('#app'); assert.match(t, /סה״כ 62/); assert.match(t, /52\s*דקות/); });
   await step('deleting and undoing', async () => { await A('delPast').tap(); await answer('כן, למחוק'); assert.equal(await A('detail').count(), 1); await p.locator('#toast button').tap(); assert.equal(await A('detail').count(), 2); await shot(p, '07-history'); });
+  await step('dates are dd/mm/yy everywhere', async () => {
+    const d = await p.evaluate(() => { const n = new Date(), z = x => String(x).padStart(2, '0'); return `${z(n.getDate())}/${z(n.getMonth() + 1)}/${z(n.getFullYear() % 100)}`; }), old = /\d{1,2}\.\d{1,2}(?!\d* ?ק)|\d{1,2} ב[א-ת]{3,}/;
+    for (const t of ['history', 'progress', 'train']) { await p.locator(`nav [data-id=${t}]`).tap(); const x = await p.locator('#app').evaluate(e => e.textContent); assert.ok(x.includes(d), t); assert.doesNotMatch(x, old); }
+    await p.locator('nav [data-id=history]').tap(); await A('detail').first().tap(); assert.ok((await txt('#app')).includes(d)); await A('back').tap();
+  });
   await step('progress: regular and A sets apart', async () => { await p.locator('nav [data-id=progress]').tap(); const t = await txt('#app'); assert.match(t, /70\s*שיא, סט רגיל/); assert.match(t, /45\s*שיא, סט A/); assert.equal(await p.locator('#chart polyline').count(), 2); await p.waitForTimeout(3300); await shot(p, '08-progress'); });
 
   await step('Dropbox: wrong code explained, right code connects and uploads data and photo', async () => {

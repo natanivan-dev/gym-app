@@ -15,7 +15,10 @@ const workouts = () => store.all('workout').filter(w => w.status === 'done').sor
 const active = () => store.all('workout').filter(w => w.status === 'active').sort((a, b) => b.start - a.start)[0] || null;
 const plans = () => store.all('plan').sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
 const exName = i => store.get(i.ex)?.name || i.name || 'תרגיל';
-const day = (t, o = { weekday: 'long', day: 'numeric', month: 'long' }) => new Date(t).toLocaleDateString('he-IL', o);
+// Dates are always dd/mm/yy, built by hand so the phone's region setting cannot change them.
+const p2 = n => String(n).padStart(2, '0');
+const date = t => { const d = new Date(t); return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${p2(d.getFullYear() % 100)}`; };
+const day = t => `${new Date(t).toLocaleDateString('he-IL', { weekday: 'long' })}, ${date(t)}`;
 const count = (n, one, many) => n === 1 ? one : `${n} ${many}`;
 const mins = n => count(n, 'דקה אחת', 'דקות'), sets = n => count(n, 'סט אחד', 'סטים');
 
@@ -97,12 +100,12 @@ let shown = 30;
 function vHistory() {
   const ws = workouts(); let mon = '';
   return `<h1>היסטוריה</h1>${ws.length ? `<p class="m">${count(ws.length, 'אימון אחד', 'אימונים')}</p>` : '<p class="empty">כל אימון שמסיימים נשמר כאן, ואפשר לתקן או למחוק אותו.</p>'}
-  ${ws.slice(0, shown).map(w => { const k = day(w.start, { month: 'long', year: 'numeric' }), t = k !== mon ? `<h2 style="margin-top:10px">${mon = k}</h2>` : ''; return `${t}<button class="item" data-a="detail" data-id="${w.id}"><span class="r"><b style="font-size:19px">${h(w.planName)}</b><span class="m">${day(w.start, { weekday: 'long', day: 'numeric', month: 'numeric' })}</span></span><span class="m">${mins(M.minutes(w))}, ${sets(M.setCount(w))}, ${Math.round(M.volume(w)).toLocaleString('he-IL')} ק״ג בסך הכול</span></button>`; }).join('')}${ws.length > shown ? '<button data-a="older">אימונים ישנים יותר</button>' : ''}`;
+  ${ws.slice(0, shown).map(w => { const k = new Date(w.start).toLocaleDateString('he-IL', { month: 'long', year: 'numeric' }), t = k !== mon ? `<h2 style="margin-top:10px">${mon = k}</h2>` : ''; return `${t}<button class="item" data-a="detail" data-id="${w.id}"><span class="r"><b style="font-size:19px">${h(w.planName)}</b><span class="m">${day(w.start)}</span></span><span class="m">${mins(M.minutes(w))}, ${sets(M.setCount(w))}, ${Math.round(M.volume(w)).toLocaleString('he-IL')} ק״ג בסך הכול</span></button>`; }).join('')}${ws.length > shown ? '<button data-a="older">אימונים ישנים יותר</button>' : ''}`;
 }
 const setText = (s, i) => `${s.w == null ? '' : `${M.fmt(s.w)}${i.perSide ? ' כל צד' : ' ק״ג'}, `}${count(s.r, 'חזרה אחת', 'חזרות')}${s.w != null && (i.perSide || i.base) ? ` <span class="m">(סה״כ ${M.fmt(M.total(s.w, i))} ק״ג)</span>` : ''}`;
 function vDetail(w) {
   const dn = w.items.filter(i => M.doneSets(i).length), no = w.items.filter(i => !M.doneSets(i).length);
-  return `<div class="r"><h1>${h(w.planName)}</h1><button data-a="back">חזרה</button></div><p class="m">${day(w.start, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+  return `<div class="r"><h1>${h(w.planName)}</h1><button data-a="back">חזרה</button></div><p class="m">${day(w.start)}</p>
   <div class="g3">${[[M.minutes(w), 'דקות'], [M.setCount(w), 'סטים'], [Math.round(M.volume(w)).toLocaleString('he-IL'), 'ק״ג בסך הכול']].map(x => `<div class="c"><p class="fig">${x[0]}</p><p class="m">${x[1]}</p></div>`).join('')}</div>
   ${dn.map(i => `<section class="c"><h2>${h(exName(i))}</h2>${M.doneSets(i).map(s => `<p style="margin-top:4px"><b style="display:inline-block;min-width:34px">${M.label(s)}</b>${setText(s, i)}</p>`).join('')}</section>`).join('')}
   ${no.length ? `<p class="m">לא בוצעו: ${no.map(i => h(exName(i))).join(', ')}</p>` : ''}
@@ -119,14 +122,14 @@ function vProgress() {
   return `<h1>התקדמות</h1><label>תרגיל<select id="pex">${ids.map(id => `<option value="${id}" ${id === ui.ex ? 'selected' : ''}>${h(last[id])}</option>`).join('')}</select></label>
   <div class="g3">${a ? fig(M.fmt(a.total), 'שיא, סט רגיל') : ''}${b ? fig(M.fmt(b.total), 'שיא, סט A') : ''}${fig(ps.length, ps.length === 1 ? 'אימון' : 'אימונים')}</div>
   <section class="c"><h3>המשקל הכבד בכל אימון, ק״ג</h3><p class="m" id="tip" aria-live="polite"></p><svg class="chart" id="chart" role="img" aria-label="המשקל הכבד בכל אימון"></svg></section>
-  <h2>שיאים אישיים</h2>${ids.map(id => { const x = M.best(M.progress(id, ws), 'main') || M.best(M.progress(id, ws), 'extra'); return `<div class="c r"><div><h3>${h(last[id])}</h3><p class="m">${day(x.t, { day: 'numeric', month: 'long', year: 'numeric' })}</p></div><div style="text-align:end"><b style="font-size:19px">${M.fmt(x.total)} ק״ג</b><p class="m">${x.perSide ? `${M.fmt(x.w)} כל צד, ` : ''}${count(x.r, 'חזרה אחת', 'חזרות')}</p></div></div>`; }).join('')}`;
+  <h2>שיאים אישיים</h2>${ids.map(id => { const x = M.best(M.progress(id, ws), 'main') || M.best(M.progress(id, ws), 'extra'); return `<div class="c r"><div><h3>${h(last[id])}</h3><p class="m">${date(x.t)}</p></div><div style="text-align:end"><b style="font-size:19px">${M.fmt(x.total)} ק״ג</b><p class="m">${x.perSide ? `${M.fmt(x.w)} כל צד, ` : ''}${count(x.r, 'חזרה אחת', 'חזרות')}</p></div></div>`; }).join('')}`;
 }
 function chart() {
   const el = $('#chart'); if (!el) return;
   const ps = M.progress(ui.ex, workouts()).slice(-30), W = el.clientWidth, H = 230, v = ps.flatMap(p => [p.main?.total, p.extra?.total]).filter(x => x != null);
   let lo = Math.min(...v), hi = Math.max(...v); const pad = Math.max((hi - lo) * .22, hi * .06, 2); lo = Math.max(0, lo - pad); hi += pad;
   if (pick < 0 || pick >= ps.length) pick = ps.length - 1;
-  const X = k => ps.length > 1 ? 50 + k / (ps.length - 1) * (W - 66) : W / 2, Y = n => 10 + (hi - n) / (hi - lo) * (H - 46), dt = p => day(p.t, { day: 'numeric', month: 'short' });
+  const X = k => ps.length > 1 ? 50 + k / (ps.length - 1) * (W - 66) : W / 2, Y = n => 10 + (hi - n) / (hi - lo) * (H - 46), dt = p => date(p.t);
   const line = (k, color, name) => { const q = ps.map((p, n) => [n, p[k]?.total]).filter(x => x[1] != null); return q.length ? `<polyline points="${q.map(x => X(x[0]) + ',' + Y(x[1])).join(' ')}" fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round"/>${q.map(x => `<circle cx="${X(x[0])}" cy="${Y(x[1])}" r="${x[0] === pick ? 7 : 4.5}" fill="${color}" stroke="var(--c)" stroke-width="2"/>`).join('')}${ps.some(p => p.main) && ps.some(p => p.extra) ? `<text class="n" x="${X(q[0][0]) - (ps.length > 1 ? 4 : 0)}" y="${Y(q[0][1]) - 13}" direction="rtl" text-anchor="${ps.length > 1 ? 'end' : 'middle'}">${name}</text>` : ''}` : ''; };
   el.setAttribute('viewBox', `0 0 ${W} ${H}`);
   el.innerHTML = [0, 1, 2, 3].map(n => { const g = lo + (hi - lo) * (n + .3) / 3.6; return `<line x1="44" x2="${W}" y1="${Y(g)}" y2="${Y(g)}" stroke="var(--i)"/><text x="38" y="${Y(g) + 4}" text-anchor="end">${hi - lo < 8 ? M.fmt(Math.round(g * 10) / 10) : Math.round(g)}</text>`; }).join('')
@@ -138,7 +141,7 @@ function chart() {
 
 /* ---- settings ---- */
 const SYNC = { off: 'לא מחובר. הכול נשמר בטלפון בלבד.', idle: 'מחובר.', busy: 'מסנכרן…', offline: 'אין חיבור כרגע. הכול שמור בטלפון, ויסתנכרן כשיחזור.', error: 'הסנכרון נכשל. הכול שמור בטלפון.', expired: 'החיבור ל-Dropbox פג. צריך לחבר מחדש.', newer: 'ב-Dropbox יש נתונים מגרסה חדשה יותר. צריך לסגור ולפתוח את האפליקציה כדי להתעדכן.', full: 'אין מקום פנוי ב-Dropbox. הכול שמור בטלפון.' };
-const syncText = () => SYNC[dbx.state.status] + (dbx.state.last && dbx.state.status !== 'busy' && dbx.state.status !== 'off' ? ` סונכרן לאחרונה: ${new Date(dbx.state.last).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}` : '');
+const syncText = () => SYNC[dbx.state.status] + (dbx.state.last && dbx.state.status !== 'busy' && dbx.state.status !== 'off' ? ` סונכרן לאחרונה: ${`${date(dbx.state.last)}, ${p2(new Date(dbx.state.last).getHours())}:${p2(new Date(dbx.state.last).getMinutes())}`}` : '');
 function vSettings() {
   const on = dbx.connected(), id = store.get('settings')?.theme;
   return `<div class="r"><h1>הגדרות</h1><button data-a="back">חזרה</button></div>
